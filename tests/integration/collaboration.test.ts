@@ -19,9 +19,11 @@ import {
 } from "@/modules/tasks/service";
 import { createComment, deleteComment, listComments, updateComment } from "@/modules/comments/service";
 import {
+  clearNotifications,
   countUnread,
   listNotifications,
   markNotificationsRead,
+  restoreNotification,
   markTaskNotificationsRead,
 } from "@/modules/notifications/service";
 import { createTag, deleteTag, listProjectTags, setTaskTags, tagsForTasks } from "@/modules/tags/service";
@@ -143,6 +145,35 @@ describe("mentions and notifications", () => {
     expect((await listNotifications(actors.admin))[0]).toMatchObject({ type: "mentioned", taskRef: "WEB-1" });
     expect(await countUnread(actors.member)).toBe(0);
     expect(await countUnread(actorFor(outsider, workspace, "member"))).toBe(0);
+  });
+
+  it("clears notifications one at a time or all at once, and restores them", async () => {
+    const { actors, users, task } = await setup();
+    for (const n of [1, 2])
+      await createComment(actors.owner, task.id, {
+        body: `@${users.admin.name} note ${n}`,
+        mentionIds: [users.admin.id],
+      });
+    const [latest, first] = await listNotifications(actors.admin);
+    expect(await countUnread(actors.admin)).toBe(2);
+
+    // Clearing one: it leaves the inbox (and the unread count) for "Cleared"; only the owner can.
+    await clearNotifications(actors.member, [latest!.id]);
+    expect(await listNotifications(actors.admin)).toHaveLength(2);
+    await clearNotifications(actors.admin, [latest!.id]);
+    expect((await listNotifications(actors.admin)).map((n) => n.id)).toEqual([first!.id]);
+    expect(await countUnread(actors.admin)).toBe(1);
+    const cleared = await listNotifications(actors.admin, { cleared: true });
+    expect(cleared.map((n) => n.id)).toEqual([latest!.id]);
+    expect(cleared[0]!.readAt).not.toBeNull();
+
+    // Restore brings it back (read); "Clear all" empties the inbox.
+    await restoreNotification(actors.admin, latest!.id);
+    expect(await listNotifications(actors.admin)).toHaveLength(2);
+    await clearNotifications(actors.admin);
+    expect(await listNotifications(actors.admin)).toEqual([]);
+    expect(await countUnread(actors.admin)).toBe(0);
+    expect(await listNotifications(actors.admin, { cleared: true })).toHaveLength(2);
   });
 
   it("notifies watchers about comments, but never the author, and mentioned people only once", async () => {

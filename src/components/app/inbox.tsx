@@ -1,7 +1,21 @@
 "use client";
 import { useTransition } from "react";
-import { AtSign, CheckCheck, CircleDot, MessageSquare, UserPlus } from "lucide-react";
-import { markAllReadAction, openNotificationAction } from "@/modules/notifications/actions";
+import {
+  AtSign,
+  Check,
+  CheckCheck,
+  CircleDot,
+  ListX,
+  MessageSquare,
+  RotateCcw,
+  UserPlus,
+} from "lucide-react";
+import {
+  clearNotificationAction,
+  markAllReadAction,
+  openNotificationAction,
+  restoreNotificationAction,
+} from "@/modules/notifications/actions";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -50,14 +64,58 @@ export function MarkAllReadButton({ workspaceSlug }: { workspaceSlug: string }) 
   );
 }
 
+export function ClearAllButton({ workspaceSlug }: { workspaceSlug: string }) {
+  const [pending, startTransition] = useTransition();
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      disabled={pending}
+      onClick={() => {
+        if (!confirm("Clear every notification? You'll find them under Cleared.")) return;
+        startTransition(async () => void (await clearNotificationAction(workspaceSlug)));
+      }}
+    >
+      <ListX /> Clear all
+    </Button>
+  );
+}
+
+/** "Clear" on a notification (or "Restore" on a cleared one). */
+function RowButton({ workspaceSlug, id, cleared }: { workspaceSlug: string; id: string; cleared: boolean }) {
+  const [pending, startTransition] = useTransition();
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      disabled={pending}
+      className="mr-3 shrink-0 self-center"
+      onClick={() =>
+        startTransition(
+          async () =>
+            void (await (cleared
+              ? restoreNotificationAction(workspaceSlug, id)
+              : clearNotificationAction(workspaceSlug, id))),
+        )
+      }
+    >
+      {cleared ? <RotateCcw /> : <Check />} {cleared ? "Restore" : "Clear"}
+    </Button>
+  );
+}
+
 export function InboxList({
   workspaceSlug,
   notifications,
   emptyText,
+  cleared = false,
 }: {
   workspaceSlug: string;
   notifications: InboxItem[];
   emptyText: string;
+  /** The Cleared tab: rows offer "Restore" instead of "Clear". */
+  cleared?: boolean;
 }) {
   if (!notifications.length) return <p className="text-muted-foreground py-8 text-center">{emptyText}</p>;
   return (
@@ -66,15 +124,19 @@ export function InboxList({
         const Icon = ICONS[n.type];
         const excerpt = typeof n.data.excerpt === "string" ? n.data.excerpt : null;
         return (
-          <li key={n.id}>
-            <form action={openNotificationAction.bind(null, workspaceSlug, n.id, n.taskRef)}>
+          <li
+            key={n.id}
+            aria-label={`${headline(n)} on ${n.taskRef}`}
+            className={cn("hover:bg-surface-muted flex items-stretch", !n.read && "bg-accent-soft/40")}
+          >
+            <form
+              action={openNotificationAction.bind(null, workspaceSlug, n.id, n.taskRef)}
+              className="min-w-0 flex-1"
+            >
               <button
                 type="submit"
                 disabled={n.archived}
-                className={cn(
-                  "hover:bg-surface-muted flex w-full items-start gap-3 px-4 py-3 text-left disabled:cursor-default disabled:opacity-60",
-                  !n.read && "bg-accent-soft/40",
-                )}
+                className="flex w-full cursor-pointer items-start gap-3 px-4 py-3 text-left disabled:cursor-default disabled:opacity-60"
               >
                 <Icon className="text-muted-foreground mt-0.5 size-4 shrink-0" aria-hidden />
                 <span className="grid min-w-0 flex-1 gap-0.5">
@@ -96,6 +158,7 @@ export function InboxList({
                 ) : null}
               </button>
             </form>
+            <RowButton workspaceSlug={workspaceSlug} id={n.id} cleared={cleared} />
           </li>
         );
       })}

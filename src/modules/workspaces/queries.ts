@@ -103,9 +103,12 @@ export async function getMembersPage(slug: string) {
   };
 }
 
-export async function getInboxPage(slug: string, filter: "all" | "unread") {
+export async function getInboxPage(slug: string, filter: "all" | "unread" | "cleared") {
   const { user, actor } = await getWorkspaceContext(slug);
-  const notifications = await listNotifications(actor, { unreadOnly: filter === "unread" });
+  const notifications = await listNotifications(actor, {
+    unreadOnly: filter === "unread",
+    cleared: filter === "cleared",
+  });
   return { user, actor, notifications };
 }
 

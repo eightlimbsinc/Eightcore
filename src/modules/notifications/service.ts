@@ -1,5 +1,5 @@
 import "server-only";
-import { and, count, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { db, type DbOrTx } from "@/server/db";
 import { notifications, projectMembers, projects, tasks, taskWatchers, users } from "@/server/db/schema";
 import type { ActorContext } from "@/server/authz/policy";
@@ -80,7 +80,11 @@ const INBOX_LIMIT = 100;
  * The actor's notifications in this workspace, newest first. Notifications about projects
  * they can no longer see are left out (the task title would otherwise leak).
  */
-export async function listNotifications(actor: ActorContext, options: { unreadOnly?: boolean } = {}) {
+/** The inbox: everything not cleared ("all"), only unread, or what was cleared. */
+export async function listNotifications(
+  actor: ActorContext,
+  options: { unreadOnly?: boolean; cleared?: boolean } = {},
+) {
   const rows = await db()
     .select({
       id: notifications.id,
@@ -108,10 +112,15 @@ export async function listNotifications(actor: ActorContext, options: { unreadOn
         eq(notifications.userId, actor.userId),
         eq(notifications.workspaceId, actor.workspaceId),
         options.unreadOnly ? isNull(notifications.readAt) : undefined,
+        options.cleared ? isNotNull(notifications.clearedAt) : isNull(notifications.clearedAt),
         visibleProjectCondition(actor, tasks.listId),
       ),
     )
-    .orderBy(desc(notifications.createdAt), desc(notifications.id))
+    .orderBy(
+      ...(options.cleared ? [desc(notifications.clearedAt)] : []),
+      desc(notifications.createdAt),
+      desc(notifications.id),
+    )
     .limit(INBOX_LIMIT);
   return rows.map((r) => ({ ...r, taskRef: `${r.projectKey}-${r.taskNumber}` }));
 }
@@ -132,6 +141,7 @@ export async function countUnread(actor: ActorContext): Promise<number> {
         eq(notifications.userId, actor.userId),
         eq(notifications.workspaceId, actor.workspaceId),
         isNull(notifications.readAt),
+        isNull(notifications.clearedAt),
         visibleProjectCondition(actor, tasks.listId),
       ),
     );
@@ -167,6 +177,41 @@ export async function markTaskNotificationsRead(actor: ActorContext, taskId: str
         eq(notifications.workspaceId, actor.workspaceId),
         eq(notifications.taskId, taskId),
         isNull(notifications.readAt),
+      ),
+    );
+}
+
+/**
+ * Clears notifications from the inbox (they're read, and move to "Cleared"). With no ids,
+ * clears everything in this workspace.
+ */
+export async function clearNotifications(actor: ActorContext, ids?: string[]) {
+  ids?.forEach((id) => assertId(id, "Notification not found"));
+  if (ids && ids.length === 0) return;
+  await db()
+    .update(notifications)
+    .set({ clearedAt: sql`now()`, readAt: sql`coalesce(${notifications.readAt}, now())` })
+    .where(
+      and(
+        eq(notifications.userId, actor.userId),
+        eq(notifications.workspaceId, actor.workspaceId),
+        isNull(notifications.clearedAt),
+        ids ? inArray(notifications.id, ids) : undefined,
+      ),
+    );
+}
+
+/** Puts a cleared notification back in the inbox. */
+export async function restoreNotification(actor: ActorContext, id: string) {
+  assertId(id, "Notification not found");
+  await db()
+    .update(notifications)
+    .set({ clearedAt: null })
+    .where(
+      and(
+        eq(notifications.id, id),
+        eq(notifications.userId, actor.userId),
+        eq(notifications.workspaceId, actor.workspaceId),
       ),
     );
 }

@@ -99,6 +99,25 @@ test("owner sees the mention in the inbox, replies, tags and attaches", async ({
   await expect(page).toHaveURL(/\/t\/BRD-1$/);
   await expect(inbox.getByLabel("1 unread")).toHaveCount(0);
 
+  // Each notification can be cleared (it moves to "Cleared", where it can be restored).
+  await inbox.click();
+  const note = page.getByRole("listitem", { name: new RegExp(`^${member.name} mentioned you on BRD-1`) });
+  // Hovering a notification shows the hand: it opens the task.
+  expect(
+    await note
+      .getByRole("button")
+      .first()
+      .evaluate((b) => getComputedStyle(b).cursor),
+  ).toBe("pointer");
+  await note.getByRole("button", { name: "Clear" }).click();
+  await expect(note).toHaveCount(0);
+  await page.getByRole("navigation", { name: "Filter" }).getByRole("link", { name: "Cleared" }).click();
+  await note.getByRole("button", { name: "Restore" }).click();
+  await expect(note).toHaveCount(0);
+  await page.getByRole("navigation", { name: "Filter" }).getByRole("link", { name: "All" }).click();
+  await expect(note).toBeVisible();
+  await page.goto(`/w/${workspaceSlug}/t/BRD-1`);
+
   // The file posted with the comment downloads (after the permission check).
   const href = await page.getByRole("link", { name: "logo-draft.txt", exact: true }).getAttribute("href");
   const download = await page.request.get(`${href}?download`);

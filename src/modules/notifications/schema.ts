@@ -24,6 +24,8 @@ export const notifications = pgTable(
     actorId: uuid().references(() => users.id),
     data: jsonb().$type<Record<string, unknown>>().notNull().default({}),
     readAt: timestamp({ withTimezone: true }),
+    /** Cleared from the inbox (shown under "Cleared", where it can be restored). */
+    clearedAt: timestamp({ withTimezone: true }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

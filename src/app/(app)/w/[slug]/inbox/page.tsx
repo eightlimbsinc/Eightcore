@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getInboxPage } from "@/modules/workspaces/queries";
 import { PageHeader } from "@/components/app/page-header";
-import { InboxList, MarkAllReadButton } from "@/components/app/inbox";
+import { ClearAllButton, InboxList, MarkAllReadButton } from "@/components/app/inbox";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Inbox" };
@@ -15,7 +15,8 @@ export default async function InboxPage({
   searchParams: Promise<{ filter?: string }>;
 }) {
   const { slug } = await params;
-  const filter = (await searchParams).filter === "unread" ? "unread" : "all";
+  const asked = (await searchParams).filter;
+  const filter = asked === "unread" || asked === "cleared" ? asked : "all";
   const { notifications } = await getInboxPage(slug, filter);
   const hasUnread = notifications.some((n) => !n.readAt);
   const base = `/w/${slug}/inbox`;
@@ -24,21 +25,28 @@ export default async function InboxPage({
       <PageHeader
         title="Inbox"
         description="Assignments, mentions, comments and status changes on tasks you follow."
-        actions={hasUnread ? <MarkAllReadButton workspaceSlug={slug} /> : null}
+        actions={
+          filter === "cleared" ? null : (
+            <>
+              {hasUnread ? <MarkAllReadButton workspaceSlug={slug} /> : null}
+              {notifications.length ? <ClearAllButton workspaceSlug={slug} /> : null}
+            </>
+          )
+        }
       />
       <div className="grid gap-4 px-8 py-6">
         <nav className="flex gap-1" aria-label="Filter">
-          {(["all", "unread"] as const).map((f) => (
+          {(["all", "unread", "cleared"] as const).map((f) => (
             <Link
               key={f}
-              href={f === "all" ? base : `${base}?filter=unread`}
+              href={f === "all" ? base : `${base}?filter=${f}`}
               aria-current={filter === f ? "page" : undefined}
               className={cn(
                 "text-muted-foreground rounded-md px-2.5 py-1 text-[13px]",
                 filter === f ? "bg-surface-muted text-foreground font-medium" : "hover:text-foreground",
               )}
             >
-              {f === "all" ? "All" : "Unread"}
+              {f === "all" ? "All" : f === "unread" ? "Unread" : "Cleared"}
             </Link>
           ))}
         </nav>
@@ -56,7 +64,14 @@ export default async function InboxPage({
             projectName: n.projectName,
             archived: Boolean(n.taskArchivedAt),
           }))}
-          emptyText={filter === "unread" ? "You're all caught up." : "Nothing here yet."}
+          cleared={filter === "cleared"}
+          emptyText={
+            filter === "unread"
+              ? "You're all caught up."
+              : filter === "cleared"
+                ? "Nothing cleared."
+                : "Nothing here yet."
+          }
         />
       </div>
     </>
